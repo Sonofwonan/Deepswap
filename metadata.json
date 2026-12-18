@@ -1,0 +1,6 @@
+{
+  "name": "PersonaLab",
+  "description": "Real-time WebGPU & neural face swap streaming studio for OBS broadcasts, VTubing, and live sessions.",
+  "requestFramePermissions": ["camera", "microphone"],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}
