@@ -429,8 +429,8 @@ function buildLiveBaseVideoPrompt(params: {
     `${sceneSetting}`,
     `Subject: a ${gender} with a ${physiqueDesc}, ${skinTone} skin tone, ${hair}, wearing ${outfit}.`,
     customDetail,
-    'Motion: stationary tripod camera locked straight at eye level; the person is centered waist-up facing directly toward the camera lens, calmly breathing, subtle natural shoulder and posture shifts, blinking gently, relaxed closed-mouth neutral expression ready for real-time face adaptation.',
-    'Keep face unobstructed at all times — no hands near face, no rapid camera pan, no text or watermarks.',
+    'Motion: stationary tripod camera locked straight at eye level, wide medium waist-up framing with generous headroom above the top of the hair so the entire head, forehead, eyes, chin, neck, and shoulders stay centered inside the frame; natural breathing, gentle blinking, relaxed closed-mouth neutral expression ready for real-time face adaptation.',
+    'Keep face and neck completely unobstructed at all times — no hands near face, no necklaces/straps crossing chin, no rapid camera pan, no text or watermarks.',
   ]
     .filter(Boolean)
     .join(' ');
@@ -957,7 +957,7 @@ app.post('/api/base-videos/generate-free', async (req, res) => {
       hfToken
     );
     const motionPrompt =
-      'Real human sitting on camera breathing naturally, blinking gently, subtle head and shoulder micro-movements, photorealistic raw webcam video, face clearly visible.';
+      'Real human sitting centered waist-up on camera with full head and generous headroom above hair, breathing naturally, blinking gently, subtle shoulder micro-movements, photorealistic raw webcam video, face clearly visible.';
     const videoBuf = await callGradioVideoEndpoint(
       spaceOrigin,
       'generate_video',

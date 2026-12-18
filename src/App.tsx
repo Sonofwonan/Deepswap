@@ -68,6 +68,7 @@ import {
 
 const STORAGE_PERSONAS_KEY = 'personalab_user_identities_v2';
 const STORAGE_CALIBRATION_KEY = 'personalab_calibration_v4';
+const STORAGE_BACKEND_KEY = 'personalab_backend_v1';
 
 function formatDuration(sec: number): string {
   const m = Math.floor(sec / 60)
@@ -170,7 +171,15 @@ export default function App() {
   const [splitRatio, setSplitRatio] = useState(0.5);
   const [isDraggingSplit, setIsDraggingSplit] = useState(false);
 
-  const [activeBackend, setActiveBackend] = useState<EngineBackend>('webgpu-mesh');
+  const [activeBackend, setActiveBackend] = useState<EngineBackend>(() => {
+    try {
+      const saved = localStorage.getItem(STORAGE_BACKEND_KEY) as EngineBackend | null;
+      if (saved && saved !== 'local-ws') return saved;
+    } catch {
+      // Ignore
+    }
+    return 'webgpu-mesh';
+  });
   const [webgpuSupported, setWebgpuSupported] = useState(false);
   const [modelStatuses, setModelStatuses] = useState<Record<string, ModelCacheStatus>>({});
   const [wsUrl, setWsUrl] = useState('ws://localhost:8765');
@@ -306,7 +315,23 @@ export default function App() {
       .catch(() => setHasGeminiKey(false));
 
     onnxEngine.isWebGPUAvailable().then(setWebgpuSupported);
-    listCachedWeights().then(setModelStatuses);
+    listCachedWeights().then((statuses) => {
+      setModelStatuses(statuses);
+      if (statuses.w600k_r50?.cached) {
+        setActiveBackend((prev) => {
+          if (prev === 'local-ws') return prev;
+          if (prev !== 'webgpu-mesh') {
+            const key = prev.replace(/-/g, '_');
+            if (statuses[key]?.cached) return prev;
+          }
+          if (statuses.hyperswap_1c_256?.cached) return 'hyperswap-1c-256';
+          if (statuses.hyperswap_1b_256?.cached) return 'hyperswap-1b-256';
+          if (statuses.hyperswap_1a_256?.cached) return 'hyperswap-1a-256';
+          if (statuses.inswapper_128_fp16?.cached) return 'inswapper-128-fp16';
+          return 'webgpu-mesh';
+        });
+      }
+    });
     listBaseClips().then((clips) => {
       setBaseClips(clips);
       if (clips.length > 0) {
@@ -314,6 +339,16 @@ export default function App() {
       }
     });
   }, []);
+
+  useEffect(() => {
+    try {
+      if (activeBackend !== 'local-ws') {
+        localStorage.setItem(STORAGE_BACKEND_KEY, activeBackend);
+      }
+    } catch {
+      // Ignore
+    }
+  }, [activeBackend]);
 
   // Load selected living base streamer/video-call clip into hidden looping video element
   useEffect(() => {
@@ -689,12 +724,12 @@ export default function App() {
                 baseSwapRenderer.renderMeshSwapFrame({
                   videoSource: baseVid,
                   landmarks: lastBaseLandmarks,
-                  blendshapes: lastDetection?.blendshapes ?? {},
-                  calibration: cal,
+                  blendshapes: {},
+                  calibration: { ...cal, mouthPassthrough: 0 },
                   mirror: false,
                   splitRatio: 0,
                   swapEnabled: true,
-                  mouthOpen,
+                  mouthOpen: 0,
                 });
                 swappedLivingFrame = baseSwapCanvas;
               }
@@ -714,9 +749,9 @@ export default function App() {
                     targetHeight: baseSwapCanvas.height,
                     landmarks: lastBaseLandmarks,
                     sourceEmbedding: activePersona.arcfaceEmbedding,
-                    calibration: cal,
+                    calibration: { ...cal, mouthPassthrough: 0 },
                     mirror: false,
-                    mouthOpen,
+                    mouthOpen: 0,
                   })
                   .then((outCanvas) => {
                     latestBaseNeuralCanvas = outCanvas;
@@ -741,12 +776,12 @@ export default function App() {
                 baseSwapRenderer.renderMeshSwapFrame({
                   videoSource: baseVid,
                   landmarks: lastBaseLandmarks,
-                  blendshapes: lastDetection?.blendshapes ?? {},
-                  calibration: cal,
+                  blendshapes: {},
+                  calibration: { ...cal, mouthPassthrough: 0 },
                   mirror: false,
                   splitRatio: 0,
                   swapEnabled: true,
-                  mouthOpen,
+                  mouthOpen: 0,
                 });
                 swappedLivingFrame = baseSwapCanvas;
               }
@@ -754,12 +789,12 @@ export default function App() {
               baseSwapRenderer.renderMeshSwapFrame({
                 videoSource: baseVid,
                 landmarks: lastBaseLandmarks,
-                blendshapes: lastDetection?.blendshapes ?? {},
-                calibration: cal,
+                blendshapes: {},
+                calibration: { ...cal, mouthPassthrough: 0 },
                 mirror: false,
                 splitRatio: 0,
                 swapEnabled: true,
-                mouthOpen,
+                mouthOpen: 0,
               });
               swappedLivingFrame = baseSwapCanvas;
             }

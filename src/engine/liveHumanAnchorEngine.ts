@@ -662,27 +662,33 @@ export class LiveHumanAnchorEngine {
           px += bodyTiltShift;
         }
 
-        const mouthDx = (u - m.mouthCx) / (m.mouthRx * 1.25);
-        const mouthDy = (v - m.mouthCy) / (m.mouthRy * 1.45);
+        const chinCutoff = edgeLock
+          ? clamp((m.chinY + m.faceRy * 0.08 - v) / (m.faceRy * 0.16), 0, 1)
+          : 1;
+
+        const mouthDx = (u - m.mouthCx) / (m.mouthRx * 1.18);
+        const mouthDy = (v - m.mouthCy) / (m.mouthRy * 1.25);
         const mouthDist2 = mouthDx * mouthDx + mouthDy * mouthDy;
 
         if (v <= m.mouthCy + m.mouthRy * 0.15) {
-          const upW = Math.exp(-mouthDist2 * 2.1);
-          py -= this.sMouthOpen * m.faceRy * 0.024 * upW;
+          const upW = Math.exp(-mouthDist2 * 2.2) * chinCutoff;
+          py -= this.sMouthOpen * m.faceRy * 0.02 * upW;
         }
 
-        if (v >= m.mouthCy - m.mouthRy * 0.10) {
-          const jawDx = (u - m.mouthCx) / (m.faceRx * 0.68);
-          const jawDy = (v - m.mouthCy) / (m.faceRy * 0.88);
-          const jawW = Math.exp(-(jawDx * jawDx + jawDy * jawDy) * 1.45);
-          const lowerLipW = Math.exp(-mouthDist2 * 1.75);
-          py += this.sMouthOpen * m.faceRy * (0.115 * lowerLipW + 0.075 * jawW);
+        if (v >= m.mouthCy - m.mouthRy * 0.08 && v <= m.chinY + m.faceRy * 0.12) {
+          const jawDx = (u - m.mouthCx) / (m.faceRx * 0.56);
+          const jawDy = (v - m.mouthCy) / (m.faceRy * 0.62);
+          const jawW = Math.exp(-(jawDx * jawDx + jawDy * jawDy) * 1.65) * chinCutoff;
+          const lowerLipW = Math.exp(-mouthDist2 * 2.0) * chinCutoff;
+          const lipAmp = edgeLock ? 0.068 : 0.11;
+          const jawAmp = edgeLock ? 0.038 : 0.07;
+          py += this.sMouthOpen * m.faceRy * (lipAmp * lowerLipW + jawAmp * jawW);
         }
 
-        const cornerW = Math.exp(-mouthDist2 * 1.6);
+        const cornerW = Math.exp(-mouthDist2 * 1.75) * chinCutoff;
         const xFromMouth = u - m.mouthCx;
-        px += xFromMouth * (this.sSmile * 0.14 + this.sMouthWidth * 0.08 - this.sMouthPucker * 0.22) * cornerW;
-        py -= this.sSmile * m.faceRy * 0.035 * cornerW * Math.min(1, Math.abs(mouthDx) * 1.3);
+        px += xFromMouth * (this.sSmile * 0.12 + this.sMouthWidth * 0.07 - this.sMouthPucker * 0.18) * cornerW;
+        py -= this.sSmile * m.faceRy * 0.032 * cornerW * Math.min(1, Math.abs(mouthDx) * 1.3);
 
         const blDx = (u - m.browLX) / (m.eyeRadX * 1.4);
         const blDy = (v - m.browLY) / (m.eyeRadY * 2.2);
@@ -690,7 +696,7 @@ export class LiveHumanAnchorEngine {
         const brDx = (u - m.browRX) / (m.eyeRadX * 1.4);
         const brDy = (v - m.browRY) / (m.eyeRadY * 2.2);
         const brW = Math.exp(-(brDx * brDx + brDy * brDy) * 1.4);
-        py -= this.sBrow * m.faceRy * 0.055 * (blW + brW);
+        py -= this.sBrow * m.faceRy * 0.05 * (blW + brW);
 
         const elDx = (u - m.eyeLX) / m.eyeRadX;
         const elDy = (v - m.eyeLY) / m.eyeRadY;
@@ -759,7 +765,7 @@ export class LiveHumanAnchorEngine {
     gl.bindBuffer(gl.ELEMENT_ARRAY_BUFFER, this.meshIbo);
     gl.drawElements(gl.TRIANGLES, this.triIndices.length, gl.UNSIGNED_SHORT, 0);
 
-    if (m && params.landmarks && this.sMouthOpen > 0.08) {
+    if (m && params.landmarks && this.sMouthOpen > 0.1) {
       const mouthTris: number[] = [];
       const mouthLocals: number[] = [];
       const rawRing: Array<[number, number]> = [];
@@ -779,8 +785,8 @@ export class LiveHumanAnchorEngine {
         mCy /= rawRing.length;
 
         const ringPts = rawRing.map(([px, py]) => [
-          mCx + (px - mCx) * 0.82,
-          mCy + (py - mCy) * 0.82,
+          mCx + (px - mCx) * 0.78,
+          mCy + (py - mCy) * 0.78,
         ] as [number, number]);
 
         let maxDx = 0.004;
@@ -916,16 +922,42 @@ export class LiveHumanAnchorEngine {
 
     const srcAspect = frameW / Math.max(1, frameH);
     const dstAspect = width / Math.max(1, height);
+    const baseMetrics = params.baseFaceLandmarks
+      ? computeFeatureMetrics(params.baseFaceLandmarks)
+      : null;
+
+    // Render soft blurred ambient fill behind portrait/square clips so full head & eyes are never zoomed off-screen
+    if (srcAspect < dstAspect * 0.92) {
+      gl.useProgram(this.bgProgram);
+      const bPos = gl.getAttribLocation(this.bgProgram, 'a_pos');
+      gl.bindBuffer(gl.ARRAY_BUFFER, this.quadVbo);
+      gl.enableVertexAttribArray(bPos);
+      gl.vertexAttribPointer(bPos, 2, gl.FLOAT, false, 0, 0);
+      gl.activeTexture(gl.TEXTURE0);
+      gl.bindTexture(gl.TEXTURE_2D, this.liveFrameTex);
+      gl.uniform1i(gl.getUniformLocation(this.bgProgram, 'u_origTex'), 0);
+      gl.uniform2f(gl.getUniformLocation(this.bgProgram, 'u_texel'), 1 / width, 1 / height);
+      gl.uniform1f(gl.getUniformLocation(this.bgProgram, 'u_srcAspect'), srcAspect);
+      gl.uniform1f(gl.getUniformLocation(this.bgProgram, 'u_dstAspect'), dstAspect);
+      gl.uniform1i(gl.getUniformLocation(this.bgProgram, 'u_bgMode'), 2);
+      gl.drawArrays(gl.TRIANGLES, 0, 6);
+    }
+
     const coverScale =
-      srcAspect < dstAspect
-        ? (dstAspect / Math.max(0.1, srcAspect)) * this.sBodyZoom
+      srcAspect < dstAspect * 0.92
+        ? this.sBodyZoom
         : this.sBodyZoom;
     const scaleXFit = (srcAspect / Math.max(0.1, dstAspect)) * coverScale;
     const scaleYFit = coverScale;
 
-    const baseMetrics = params.baseFaceLandmarks
-      ? computeFeatureMetrics(params.baseFaceLandmarks)
-      : null;
+    let stageOffsetY = 0.5;
+    if (baseMetrics) {
+      const headTop = baseMetrics.faceCy - baseMetrics.faceRy * 1.15;
+      const topOnStage = 0.5 + (headTop - 0.5) * scaleYFit;
+      if (topOnStage < 0.04) {
+        stageOffsetY = clamp(0.5 + (0.04 - topOnStage), 0.5, 0.72);
+      }
+    }
 
     this.drawDeformedHumanMesh({
       tex: this.liveFrameTex,
@@ -935,7 +967,7 @@ export class LiveHumanAnchorEngine {
       landmarks: params.baseFaceLandmarks,
       calibration: params.calibration,
       isLivingVideo: true,
-      stageOffsetY: 0.5,
+      stageOffsetY,
       scaleXFit,
       scaleYFit,
     });
